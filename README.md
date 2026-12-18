@@ -1,5 +1,7 @@
 # Pulseboard
 
+[Open the live demo](https://pulseboard-service-usage.vercel.app/) · [View the demo API](https://pulseboard-service-usage.vercel.app/api/usage)
+
 A morning operations dashboard for eight services, built from daily reports for 30 days. The default demo uses fictional data generated from a fixed seed. It runs locally with Node.js 20+ and a modern browser. There are no dependencies to install.
 
 ```sh

@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { demoReports } from '../data/demo.js'
 import { cleanUsage } from '../usage.js'
 import { calendar, health, summarize, serviceSummary } from '../public/metrics.js'
-import { dashboardServer } from '../server.js'
+import hostedHandler, { dashboardServer } from '../server.js'
 import { dateRange } from '../public/filters.js'
 
 test('calendar labels handle one day, month boundaries and a year boundary', () => {
@@ -80,11 +81,26 @@ test('catalog regression uses two adjacent complete weeks', () => {
   assert.equal(Math.round(recent.latency), 772)
 })
 
-test('GET usage filters inclusively and validates query parameters', async (t) => {
-  const server = dashboardServer({ demo: true })
+async function listen(t, server) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
   t.after(() => server.close())
-  const base = 'http://127.0.0.1:' + server.address().port
+  return 'http://127.0.0.1:' + server.address().port
+}
+
+test('the production default export serves HTML and only the public demo', async (t) => {
+  assert.equal(typeof hostedHandler, 'function')
+  const base = await listen(t, createServer(hostedHandler))
+  const home = await fetch(base + '/')
+  assert.equal(home.status, 200)
+  assert.match(await home.text(), /<title>Pulseboard/)
+  const usage = await (await fetch(base + '/api/usage')).json()
+  assert.equal(usage.demo, true)
+  assert.deepEqual(usage.rows, rows)
+  assert.equal((await fetch(base + '/data/service-usage.json')).status, 404)
+})
+
+test('GET usage filters inclusively and validates query parameters', async (t) => {
+  const base = await listen(t, dashboardServer({ demo: true }))
   const get = (query) => fetch(base + '/api/usage?' + query)
   const result = await (await get('service=Catalog&from=2026-09-08&to=2026-09-09')).json()
   assert.deepEqual(

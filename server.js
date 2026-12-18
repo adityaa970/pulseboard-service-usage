@@ -47,10 +47,10 @@ function api(usage, params, send) {
   })
 }
 
-export function dashboardServer({ demo = !existsSync(localFile) } = {}) {
+function createHandler({ demo }) {
   const source = demo ? demoReports() : JSON.parse(readFileSync(localFile, 'utf8'))
   const usage = { ...cleanUsage(source), demo }
-  return createServer((req, res) => {
+  return (req, res) => {
     function send(status, body, type = 'application/json; charset=utf-8') {
       res.writeHead(status, {
         'Content-Type': type,
@@ -76,7 +76,14 @@ export function dashboardServer({ demo = !existsSync(localFile) } = {}) {
     } catch {
       send(500, { error: 'Unable to read asset' })
     }
-  })
+  }
+}
+
+// The hosted entry point must never load a developer's local usage snapshot.
+export default createHandler({ demo: true })
+
+export function dashboardServer({ demo = !existsSync(localFile) } = {}) {
+  return createServer(createHandler({ demo }))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
