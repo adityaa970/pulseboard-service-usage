@@ -19,6 +19,7 @@ const assets = new Map(
     'index.html',
     'app.js',
     'metrics.js',
+    'filters.js',
     'charts.js',
     'styles.css',
     'mark.svg',

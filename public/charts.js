@@ -1,4 +1,4 @@
-export const colors = { requests: '#6855ee', rate: '#ef526c', cost: '#0eaf91' }
+export const colors = { requests: '#6855ee', rate: '#ef526c', cost: '#0eaf91', latency: '#3984ed' }
 export const number = (n) => (n == null ? '—' : Math.round(n).toLocaleString('en-US'))
 export const money = (n) =>
   n == null ? '—' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
@@ -68,7 +68,7 @@ function dot([x, y], color, radius) {
 }
 export function spark(days, key, color, fill = false) {
   const values = days.map((d) => d[key]).filter((n) => n != null)
-  if (!values.length) return '—'
+  if (!values.length) return ''
   const low = Math.min(...values),
     high = Math.max(...values)
   const h = fill ? 56 : 30
@@ -96,19 +96,19 @@ function scale(values) {
   }
 }
 
-export function drawPlot(el, days, key) {
+export function drawPlot(el, days, key, animate = true) {
   const width = el.clientWidth,
     height = el.clientHeight
   if (!width) return
   const values = days.map((d) => d[key]).filter((n) => n != null)
   if (!values.length) {
     el.innerHTML = '<p class="unavailable">No readings for this selection</p>'
-    el.onpointermove = el.onkeydown = el.onfocus = null
+    el.onpointermove = el.onkeydown = el.onfocus = el.onclick = el.onblur = el.onpointerleave = null
     return
   }
   const color = colors[key],
     { low, step } = scale(values)
-  const left = 51,
+  const left = key === 'latency' ? 62 : 51,
     right = width - 18,
     top = 13,
     bottom = height - 31
@@ -117,55 +117,107 @@ export function drawPlot(el, days, key) {
   const y = (n) => bottom - ((n - low) / (step * 4)) * (bottom - top)
   const points = days.map((d, i) => (d[key] == null ? null : [x(i), y(d[key])]))
   const axis = (v) =>
-    key === 'rate' ? +v.toFixed(3) + '%' : key === 'cost' ? '$' + +v.toFixed(2) : compact(v, 3)
+    key === 'rate'
+      ? +v.toFixed(3) + '%'
+      : key === 'cost'
+        ? '$' + +v.toFixed(2)
+        : key === 'latency'
+          ? number(v) + ' ms'
+          : compact(v, 3)
   const grid = Array.from({ length: 5 }, (_, i) => {
     const value = low + step * i
-    return `<text x="0" y="${y(value) + 4}">${axis(value)}</text>
+    return `<text text-anchor="end" x="${left - 11}" y="${y(value) + 4}">${axis(value)}</text>
       <path stroke="#e6e7ef" stroke-dasharray="4 4" d="M${left} ${y(value)} H${right}"/>`
   }).join('')
-  const ticks = Math.min(days.length, width < 450 ? 4 : 7)
+  const ticks = Math.min(days.length, Math.max(3, Math.min(7, Math.floor((width - left) / 67) + 1)))
   const labels = Array.from({ length: ticks }, (_, i) => {
     const index = Math.round((i * (days.length - 1)) / Math.max(1, ticks - 1))
     return `<text x="${x(index)}" y="${height - 4}" text-anchor="middle">${dateText(days[index].date)}</text>`
   }).join('')
+  const end = points.at(-1)
+  const gradient = el.id + '-fill'
   el.innerHTML = `<svg width="100%" height="100%" aria-hidden="true">${grid}${labels}
-    ${trace(points, color, bottom, 'trend', 2.7)}
-    ${points.at(-1) ? dot(points.at(-1), color, 4.8) : ''}
-    <g class="cursor"></g></svg><div class="tip" role="status" hidden></div>`
-  let index = days.length - 1
+    <g class="${animate ? 'draw' : ''}">${trace(points, color, bottom, gradient, 2.65)}
+    ${end ? `<circle cx="${end[0]}" cy="${end[1]}" r="9" fill="${color}" opacity=".12"/>` + dot(end, color, 4.8) : ''}
+    </g><g class="cursor"></g></svg><div class="tip" role="status" hidden></div>`
+  const format = {
+    requests: number,
+    rate: percent,
+    cost: money,
+    latency: (v) => (v == null ? '—' : number(v) + ' ms'),
+  }
+  const names = { requests: 'Requests', rate: 'Error rate', cost: 'Cost', latency: 'Avg. p95' }
   const tip = el.querySelector('.tip'),
     cursor = el.querySelector('.cursor')
+  let index = days.length - 1,
+    pinned = false
   function inspect(i) {
     index = Math.min(Math.max(i, 0), days.length - 1)
     const day = days[index],
       point = points[index]
-    const value = { requests: number, rate: percent, cost: money }[key](day[key])
-    const partial = day.partial || (key === 'cost' && day.costCount < day.reports)
+    const partial = day.partial || day.costCount < day.reports || day.latencyCount < day.reports
     cursor.innerHTML = `<path stroke="${color}" stroke-dasharray="3 3" d="M${x(index)} ${top} V${bottom}"/>${point ? dot(point, color, 5) : ''}`
-    tip.innerHTML = `${dateText(day.date, true)}<b>${point ? value : 'No data'}</b>${point && partial ? 'Partial data' : ''}`
+    const lines = [key, ...Object.keys(names).filter((k) => k !== key)]
+    tip.innerHTML =
+      `<div>${dateText(day.date, true)}${pinned ? ' · Pinned' : ''}</div>` +
+      (day.reports
+        ? lines
+            .map((k) => `<div><span>${names[k]}</span><strong>${format[k](day[k])}</strong></div>`)
+            .join('') + (partial ? '<small>Partial data</small>' : '')
+        : '<div>No report</div>')
     tip.hidden = false
-    tip.style.left =
-      Math.min(
-        width - tip.offsetWidth,
-        Math.max(0, x(index) + (x(index) > width * 0.6 ? -tip.offsetWidth - 10 : 10)),
-      ) + 'px'
-    tip.style.top = Math.max(0, Math.min(bottom - tip.offsetHeight, (point?.[1] ?? top) - 35)) + 'px'
+    const offset = x(index) + (x(index) > width / 2 ? -tip.offsetWidth - 13 : 13)
+    tip.style.left = Math.max(0, Math.min(width - tip.offsetWidth, offset)) + 'px'
+    tip.style.top =
+      Math.max(0, Math.min(height - tip.offsetHeight, (point?.[1] || top) - tip.offsetHeight / 2)) + 'px'
   }
-  el.onpointermove = (e) =>
-    inspect(
-      Math.round(
-        ((e.clientX - el.getBoundingClientRect().left - left) / (right - left)) * (days.length - 1),
+  const locate = (e) =>
+    Math.max(
+      0,
+      Math.min(
+        days.length - 1,
+        Math.round(
+          ((e.clientX - el.getBoundingClientRect().left - left) / (right - left)) * (days.length - 1),
+        ),
       ),
     )
-  el.onfocus = () => inspect(index)
-  el.onblur = el.onpointerleave = () => {
+  function hide() {
+    pinned = false
     tip.hidden = true
     cursor.innerHTML = ''
   }
+  el.onpointermove = (e) => {
+    const i = locate(e)
+    if (!pinned && (tip.hidden || i !== index)) inspect(i)
+  }
+  el.onclick = (e) => {
+    const i = locate(e)
+    if (pinned && index === i) return hide()
+    pinned = true
+    inspect(i)
+  }
+  el.onfocus = () => {
+    if (el.matches(':focus-visible')) inspect(index)
+  }
+  el.onblur = hide
+  el.onpointerleave = () => {
+    if (!pinned && !el.matches(':focus-visible')) hide()
+  }
   el.onkeydown = (e) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    if (e.key === 'Escape' && !tip.hidden) {
       e.preventDefault()
-      inspect(index + (e.key === 'ArrowRight' ? 1 : -1))
+      hide()
+      return
+    }
+    const moves = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: days.length - 1 }
+    if (e.key in moves) {
+      e.preventDefault()
+      inspect(moves[e.key])
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      pinned = !pinned
+      inspect(index)
     }
   }
 }

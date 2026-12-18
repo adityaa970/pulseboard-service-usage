@@ -1,9 +1,14 @@
 import { calendar, serviceSummary, summarize, timeline } from './metrics.js'
 import { colors, compact, dateText, drawPlot, money, number, percent, spark } from './charts.js'
 
+import { setupFilters, dateRange } from './filters.js'
+
 const $ = (s) => document.querySelector(s)
 const all = (s) => [...document.querySelectorAll(s)]
 const paths = {
+  reset: 'M3 4v6h6 M3 10a9 9 0 1 1 2 8',
+  check: 'M4 12l5 5L20 6',
+  expand: 'M6 18 18 6M6 6h12v12',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   layers: 'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
   shield: 'M12 2c3 2 6 3 9 3v6q0 7-9 11-9-4-9-11V5q5 0 9-3z M8 12l3 3 5-6',
@@ -43,16 +48,17 @@ const escapeText = (text) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
 const serviceIcon = (name) => {
-  const category = [
-    [/catalog|search/, 'search'],
-    [/report|invoice/, 'file'],
-    [/thumbnail|image|media/, 'image'],
-    [/checkout|pay/, 'card'],
-    [/gateway|edge/, 'world'],
-    [/notification|alert/, 'bell'],
-    [/auth|account/, 'lock'],
-    [/journal|ledger/, 'book'],
-  ].find(([pattern]) => pattern.test(name))?.[1] || 'layers'
+  const category =
+    [
+      [/catalog|search/, 'search'],
+      [/report|invoice/, 'file'],
+      [/thumbnail|image|media/, 'image'],
+      [/checkout|pay/, 'card'],
+      [/gateway|edge/, 'world'],
+      [/notification|alert/, 'bell'],
+      [/auth|account/, 'lock'],
+      [/journal|ledger/, 'book'],
+    ].find(([pattern]) => pattern.test(name))?.[1] || 'layers'
   return '<span class="tile type-' + category + '">' + icon(category) + '</span>'
 }
 const ms = (n) => (n == null ? '—' : number(n) + ' ms')
@@ -65,11 +71,32 @@ let metric = 'requests',
   sort = 'rate',
   direction = -1,
   slide = 0
-const range = () => (from === to ? dateText(to, true) : dateText(from) + ' – ' + dateText(to, true))
+const state = { service: '' }
+let closeFilters
+const range = () => dateRange(from, to)
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+function appear(el) {
+  if (!reduced.matches)
+    el.animate(
+      [
+        { opacity: 0.3, transform: 'translateY(4px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 210, easing: 'ease-out' },
+    )
+}
+function applyFilters() {
+  resetTable()
+  render()
+  appear($('#metrics'))
+  appear($('.health'))
+}
 
 function render() {
+  from = state.from
+  to = state.to
   const dates = calendar(from, to)
-  const filter = $('#service').value
+  const filter = state.service
   services = filter ? [filter] : data.services
   const included = (r) => services.includes(r.service) && r.date >= from && r.date <= to
   rows = data.rows.filter(included)
@@ -81,12 +108,16 @@ function render() {
   $('#coverage').textContent =
     `${rows.length} of ${dates.length * services.length} reports · ${issues.length} data quality notes`
   $('.flag').hidden = !issues.length
+  $('#quality').title = issues.length + ' data quality notes'
+  $('#reset').hidden = !filter && from === data.from && to === data.to
+  $('#latency').hidden = !filter
+  if (!filter && metric === 'latency') metric = 'rate'
   $('#export').disabled = rows.length === 0
   renderMetrics()
   slide = 0
   renderInsight()
   renderTable()
-  drawPlot(plot, days, metric)
+  switchMetric(metric)
 }
 
 function renderMetrics() {
@@ -119,10 +150,10 @@ function renderMetrics() {
   $('#metrics').innerHTML = cards
     .map(
       ([key, label, value, full, note]) => `
-    <article class="card kpi ${key}">
+    <article class="card kpi ${key}" style="--tone:${colors[key]}">
       <div class="label"><span class="tile">${icon(key, 18)}</span>${label}
       <button aria-label="About ${label}" data-about>${icon('info', 14)}</button></div>
-      <strong title="${full}">${value}</strong>
+      <button class="metric-link" aria-pressed="false" data-key="${key}" aria-label="View ${label.toLowerCase()} trend, ${full}" title="View ${label.toLowerCase()} trend"><strong>${value}</strong>${icon('expand', 16)}</button>
       <div class="note">${note}</div>
       ${spark(days, key, colors[key], true)}
     </article>`,
@@ -138,14 +169,15 @@ function stories() {
     const c = s.comparison
     if (!c || c.prior.rate == null || c.recent.rate == null) continue
     const { recent, prior, span } = c
-    const period = span === 1 ? 'day' : span + ' days'
+    const period = span === 7 ? 'week' : span === 1 ? 'day' : `${span} days`
     const name = escapeText(s.service[0].toUpperCase() + s.service.slice(1))
     if (recent.rate - prior.rate >= 0.25) {
       list.push([
         s,
         `${name} errors are rising`,
-        `The error rate rose from <b>${percent(prior.rate)}</b> to <b>${percent(recent.rate)}</b>. In the last ${period}, <b>${number(recent.errors)}</b> requests failed, compared with ${number(prior.errors)} in the previous ${period}.`,
+        `<b>${number(recent.errors)}</b> requests failed in the last ${period}, compared with ${number(prior.errors)} in the previous ${period}.`,
         'rate',
+        true,
       ])
     }
     if (
@@ -156,8 +188,9 @@ function stories() {
       list.push([
         s,
         `${name} is slowing down`,
-        `Average daily p95 latency reached <b>${ms(recent.latency)}</b> in the last ${period}, up from <b>${ms(prior.latency)}</b> in the previous ${period}.`,
+        `Average daily p95 latency rose by <b>${ms(recent.latency - prior.latency)}</b> in the last ${period}.`,
         'latency',
+        true,
       ])
     }
   }
@@ -189,7 +222,7 @@ function stories() {
 }
 function renderInsight() {
   const list = stories()
-  const [s, title, copy, key] = list[slide]
+  const [s, title, copy, key, showComparison] = list[slide]
   $('#paging').innerHTML =
     list.length > 1
       ? `<button aria-label="Previous insight">${icon('left', 15)}</button>${slide + 1} / ${list.length}<button aria-label="Next insight">${icon('right', 15)}</button>`
@@ -202,9 +235,25 @@ function renderInsight() {
         all('#paging button')[i].focus({ preventScroll: true })
       }),
   )
+  let compare = ''
+  if (showComparison) {
+    const { span, prior, recent } = s.comparison
+    const format = key === 'rate' ? percent : ms
+    const left = dateRange(days.at(-2 * span).date, days.at(-span - 1).date, false)
+    const right = dateRange(days.at(-span).date, to, false)
+    compare = `<div class="compare"><div><strong>${format(prior[key])}</strong><span>${left}</span></div>${icon('arrow', 21)}<div><strong>${format(recent[key])}</strong><span>${right}</span></div></div>`
+  }
   $('#story').innerHTML =
-    `<h2>${title}</h2><p>${copy}</p><button>${s ? 'View service' : 'View data quality'}${icon('arrow', 16)}</button>`
-  $('#story button').onclick = () => (s ? details(s, key) : quality())
+    `<h2>${title}</h2>${compare}<p>${copy}</p><button>${s ? 'View service' : 'View data quality'}${icon('arrow', 16)}</button>`
+  appear($('#story'))
+  $('#story button').onclick = () =>
+    s
+      ? details(
+          s,
+          key,
+          [...summaries].sort((a, b) => b.rate - a.rate),
+        )
+      : quality()
 }
 
 // A decorative line weave sits behind the insight text.
@@ -231,7 +280,17 @@ function renderTable() {
     if (a[key] == null || b[key] == null) return Number(a[key] == null) - Number(b[key] == null)
     return direction * (key === 'service' ? a.service.localeCompare(b.service) : a[key] - b[key])
   })
-  $('#count').textContent = visible.length
+  const counts = ['', 'Degraded', 'Watch', 'Healthy', 'Unknown'].map((label) => ({
+    label,
+    count: summaries.filter((s) => s.service.includes(term) && (!label || s.health === label)).length,
+  }))
+  $('#healthFilters').innerHTML = counts
+    .filter((item) => item.count || !item.label || item.label === status)
+    .map(
+      ({ label, count }) =>
+        `<button class="${label}" data-status="${label}" aria-pressed="${status === label}">${label || 'All'} <span>${count}</span></button>`,
+    )
+    .join('')
   $('#columns').innerHTML =
     '<tr>' +
     columns
@@ -257,8 +316,15 @@ function renderTable() {
     )
     .join('')
   $('#empty').hidden = !!visible.length
-  $('#status span').textContent = status || 'Filter'
-  $('#status').classList.toggle('filtered', !!status)
+  $('#search').parentElement.classList.toggle('filled', !!term)
+}
+$('#healthFilters').onclick = (e) => {
+  const btn = e.target.closest('button')
+  if (!btn) return
+  status = btn.dataset.status === status ? '' : btn.dataset.status
+  renderTable()
+  appear($('#rows'))
+  $('#healthFilters [aria-pressed="true"]').focus({ preventScroll: true })
 }
 $('#columns').onclick = (e) => {
   const key = e.target.closest('button')?.dataset.sort
@@ -270,59 +336,150 @@ $('#columns').onclick = (e) => {
 }
 $('#rows').onclick = (e) => {
   const tr = e.target.closest('tr')
-  if (tr) details(visible[tr.dataset.index])
+  if (tr) details(visible[tr.dataset.index], 'rate', visible)
 }
 $('#search').oninput = renderTable
 function resetTable() {
   status = ''
   $('#search').value = ''
+  $('#search').parentElement.classList.remove('filled')
 }
 $('#clear').onclick = () => {
   resetTable()
   renderTable()
+  $('#search').focus({ preventScroll: true })
 }
 
 function openDialog(title, html) {
   $('#dialogTitle').textContent = title
   $('#detail').innerHTML = html
-  dialog.showModal()
+  dialog.classList.toggle('drawer', !!$('#detailPlot'))
+  if (!dialog.classList.contains('drawer')) $('#browse').replaceChildren()
+  if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
 }
-function details(s, key = 'rate') {
+const detailSpecs = {
+  rate: ['Error rate', percent],
+  latency: ['Avg. p95', ms],
+  requests: ['Requests', number],
+  cost: ['Cost', money],
+}
+let drawerSize
+dialog.addEventListener('close', () => {
+  drawerSize?.disconnect()
+  $('#toast').hidden = true
+  document.body.append($('#toast'))
+})
+
+function details(s, key = 'rate', group = visible) {
+  const position = group.indexOf(s)
   const notes = issues.filter((i) => i.service === s.service)
-  const highest = s.days.filter((d) => d[key] != null).sort((a, b) => b[key] - a[key])[0]
-  const peak = { rate: ['error rate', percent], latency: ['p95 latency', ms], cost: ['cost', money] }[
-    key
-  ]
+  const dailyRows = [...s.days]
+    .reverse()
+    .map(
+      (d) => `<tr data-day="${d.date}">
+      <td>${dateText(d.date)}</td><td>${number(d.requests)}</td><td>${number(d.errors)}</td>
+      <td>${percent(d.rate)}</td><td>${ms(d.latency)}</td><td>${money(d.cost)}</td></tr>`,
+    )
+    .join('')
+  const compactRows = [...s.days]
+    .reverse()
+    .map(
+      (d) => `<details data-day="${d.date}">
+     <summary>${dateText(d.date)}<span></span>${icon('down', 15)}</summary>
+     <dl>${[
+       ['Requests', number(d.requests)],
+       ['Errors', number(d.errors)],
+       ['Error rate', percent(d.rate)],
+       ['p95', ms(d.latency)],
+       ['Cost', money(d.cost)],
+     ]
+       .map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`)
+       .join('')}</dl>
+  </details>`,
+    )
+    .join('')
+  const tiles = Object.entries(detailSpecs)
+    .map(
+      ([field, [label, fmt]]) =>
+        `<button data-detail="${field}" style="--tone:${colors[field]}">${label}<strong>${fmt(s[field])}</strong></button>`,
+    )
+    .join('')
   openDialog(
     s.service,
     `
-    <div class="metadata">${badge(s.health)} ${escapeText(s.region || '')} · ${range()}</div>
-    <p>${number(s.requests)} requests · ${percent(s.rate)} error rate · ${ms(s.latency)} avg. p95 · ${money(s.cost)} cost</p>
-    ${highest ? `<p>Peak ${peak[0]} was <b>${peak[1](highest[key])}</b> on ${dateText(highest.date)}.</p>` : ''}
-    ${notes.map((i) => `<p class="warning">${dateText(i.date)} · ${escapeText(i.detail)}</p>`).join('')}
+    <div class="metadata">${badge(s.health)} ${escapeText(s.region || 'No report')} · ${range()}</div>
+    <div class="detail-metrics" role="group" aria-label="Service trend metric">${tiles}</div>
+    <div class="plot" id="detailPlot" tabindex="0" role="group" aria-label="Daily service trend. Use arrow keys to explore."></div>
+    <div id="peak"></div>
+    ${
+      notes.length
+        ? `<details class="warning"><summary>${icon('info', 16)}${notes.length} data quality ${notes.length === 1 ? 'note' : 'notes'}${icon('down', 16)}</summary>
+      ${notes.map((i) => `<p>${dateText(i.date)} · ${escapeText(i.detail)}</p>`).join('')}</details>`
+        : ''
+    }
+    <h3>Daily breakdown</h3>
     <div class="table-scroll"><table class="daily">
       <thead><tr><th>Date</th><th>Requests</th><th>Errors</th><th>Error rate</th><th>p95</th><th>Cost</th></tr></thead>
-      <tbody>${[...s.days]
-        .reverse()
-        .map(
-          (d) => `<tr class="${highest === d ? 'highlight' : ''}">
-        <td>${dateText(d.date)}</td><td>${number(d.requests)}</td><td>${number(d.errors)}</td>
-        <td>${percent(d.rate)}</td><td>${ms(d.latency)}</td><td>${money(d.cost)}</td></tr>`,
-        )
-        .join('')}</tbody>
+      <tbody>${dailyRows}</tbody>
     </table></div>
-    <div class="dialog-bottom"><button class="btn primary" id="focusService">Show on overview ${icon('arrow')}</button></div>`,
+    <div class="compact-days">${compactRows}</div>
+    <div class="dialog-bottom"><button class="btn" id="downloadService">${icon('download')} Export CSV</button><button class="btn primary" id="focusService">Show on overview ${icon('arrow')}</button></div>
+  `,
   )
+  $('#dialogTitle').insertAdjacentHTML('afterbegin', serviceIcon(s.service))
+  $('#browse').innerHTML =
+    position !== -1 && group.length > 1
+      ? `<button aria-label="Previous service">${icon('left')}</button>${position + 1} / ${group.length}<button aria-label="Next service">${icon('right')}</button>`
+      : ''
+  all('#browse button').forEach(
+    (btn, i) =>
+      (btn.onclick = () => {
+        details(group[(position + (i ? 1 : -1) + group.length) % group.length], key, group)
+        all('#browse button')[i].focus({ preventScroll: true })
+        appear($('#detail'))
+      }),
+  )
+  const chart = $('#detailPlot')
+  function select(field) {
+    key = field
+    const [label, format] = detailSpecs[key]
+    const high = s.days.filter((d) => d[key] != null).sort((a, b) => b[key] - a[key])[0]
+    all('[data-detail]').forEach((btn) =>
+      btn.setAttribute('aria-pressed', String(btn.dataset.detail === key)),
+    )
+    drawPlot(chart, s.days, key)
+    $('#peak').innerHTML = high
+      ? `${icon('expand', 15)} Peak ${key === 'latency' ? 'p95' : label.toLowerCase()} <b>${format(high[key])}</b> on ${dateText(high.date)}`
+      : ''
+    all('[data-day]').forEach((tr) => tr.classList.toggle('highlight', tr.dataset.day === high?.date))
+    all('.compact-days summary span').forEach((cell, i) => {
+      const day = s.days.at(-i - 1)
+      cell.textContent = day.reports
+        ? (key === 'latency' ? 'p95' : label) + '  ' + format(day[key])
+        : 'No report'
+    })
+  }
+  all('[data-detail]').forEach((btn) => (btn.onclick = () => select(btn.dataset.detail)))
+  drawerSize?.disconnect()
+  drawerSize = new ResizeObserver(() => drawPlot(chart, s.days, key, false))
+  drawerSize.observe(chart)
+  select(key)
+  $('#downloadService').onclick = () =>
+    exportCsv(
+      rows.filter((row) => row.service === s.service),
+      s.service,
+    )
+  $('#downloadService').disabled = !s.reports
   $('#focusService').onclick = () => {
     dialog.close()
-    $('#service').value = s.service
-    metric = key === 'latency' ? 'rate' : key
+    state.service = s.service
+    metric = key
     resetTable()
-    location.hash = 'overview'
-    route()
-    switchMetric(metric)
-    window.scrollTo(0, 0)
+    if (location.hash === '#services') location.hash = 'overview'
+    else route()
+    window.scrollTo({ top: 0, behavior: reduced.matches ? 'instant' : 'smooth' })
+    $('#serviceButton').focus({ preventScroll: true })
   }
 }
 function quality() {
@@ -357,10 +514,17 @@ function about() {
 $('#quality').onclick = $('#coverage').onclick = quality
 $('#notes').onclick = about
 $('#metrics').onclick = (e) => {
-  if (e.target.closest('[data-about]')) about()
+  if (e.target.closest('[data-about]')) return about()
+  const target = e.target.closest('[data-key]')
+  if (!target) return
+  switchMetric(target.dataset.key)
+  const rect = plot.getBoundingClientRect()
+  if (rect.bottom > innerHeight || rect.top < $('header').offsetHeight)
+    $('.trends').scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'center' })
 }
 $('#close').onclick = () => dialog.close()
 dialog.onclick = (e) => {
+  if (e.target !== dialog) return
   const rect = dialog.getBoundingClientRect()
   if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)
     dialog.close()
@@ -371,93 +535,61 @@ function switchMetric(key) {
   all('[data-metric]').forEach((btn) =>
     btn.setAttribute('aria-pressed', String(btn.dataset.metric === metric)),
   )
+  all('[data-key]').forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.key === key)))
+  $('.segments').style.setProperty('--tone', colors[metric])
   drawPlot(plot, days, metric)
 }
 all('[data-metric]').forEach((btn) => (btn.onclick = () => switchMetric(btn.dataset.metric)))
 new ResizeObserver(() => {
-  if (days) drawPlot(plot, days, metric)
+  if (days) drawPlot(plot, days, metric, false)
 }).observe(plot)
 
-const datePanel = $('#datePanel'),
-  statusList = $('#statusList')
-function toggle(panel, open) {
-  panel.hidden = !open
-  $(panel === datePanel ? '#dateButton' : '#status').setAttribute('aria-expanded', String(open))
-}
-$('#status').onclick = () => {
-  statusList.innerHTML = ['', 'Degraded', 'Watch', 'Healthy', 'Unknown']
-    .map(
-      (label) =>
-        `<button data-value="${label}" aria-pressed="${status === label}">${label || 'All statuses'}</button>`,
-    )
-    .join('')
-  toggle(statusList, statusList.hidden)
-}
-statusList.onclick = (e) => {
-  if (e.target.tagName !== 'BUTTON') return
-  status = e.target.dataset.value
-  toggle(statusList, false)
-  renderTable()
-}
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.date-control')) toggle(datePanel, false)
-  if (!e.target.closest('.table-controls')) toggle(statusList, false)
-})
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') {
-    toggle(datePanel, false)
-    toggle(statusList, false)
-  }
-})
-$('#dateButton').onclick = () => {
-  $('#from').value = from
-  $('#to').value = to
-  $('#to').setCustomValidity('')
-  toggle(datePanel, datePanel.hidden)
-}
-$('#cancel').onclick = () => toggle(datePanel, false)
-datePanel.oninput = () => $('#to').setCustomValidity('')
-datePanel.onsubmit = (e) => {
-  e.preventDefault()
-  if ($('#from').value > $('#to').value) {
-    $('#to').setCustomValidity('Choose an end date on or after the start date.')
-    $('#to').reportValidity()
+  if (
+    !data ||
+    e.key !== '/' ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.metaKey ||
+    dialog.open ||
+    e.target.matches('input, textarea')
+  )
     return
-  }
-  from = $('#from').value
-  to = $('#to').value
-  toggle(datePanel, false)
-  render()
+  e.preventDefault()
+  closeFilters()
+  $('#search').focus({ preventScroll: true })
+  $('.health').scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'start' })
+})
+let toastTimer
+function notify(message) {
+  const toast = $('#toast')
+  toast.textContent = message
+  toast.hidden = false
+  appear(toast)
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toast.hidden = true
+  }, 3000)
 }
-all('[data-days]').forEach(
-  (btn) =>
-    (btn.onclick = () => {
-      const dates = calendar(data.from, data.to)
-      from = dates.at(-Number(btn.dataset.days)) || data.from
-      to = data.to
-      toggle(datePanel, false)
-      render()
-    }),
-)
-$('#service').onchange = () => {
-  resetTable()
-  render()
-}
-$('#export').onclick = () => {
+$('#export').onclick = () => exportCsv(rows, state.service)
+function exportCsv(reports, name) {
   const keys = ['date', 'service', 'region', 'requests', 'errors', 'p95_ms', 'cost_usd']
-  const csv = [keys.join(','), ...rows.map((row) => keys.map((k) => row[k] ?? '').join(','))].join(
+  const csv = [keys.join(','), ...reports.map((row) => keys.map((k) => row[k] ?? '').join(','))].join(
     '\r\n',
   )
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
-  link.download = `pulseboard-${$('#service').value || 'all'}-${from}-${to}.csv`
+  link.download = `pulseboard-${name || 'all'}-${from}-${to}.csv`
   link.click()
+  if (dialog.open) dialog.append($('#toast'))
+  else document.body.append($('#toast'))
+  notify(`CSV prepared · ${reports.length} daily reports`)
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
 function route() {
   const list = location.hash === '#services'
-  $('#overview').hidden = list
+  $('#summaryView').hidden = list
   $('h1').textContent = (list ? 'Services' : 'Service overview') + (data.demo ? ' · Demo' : '')
   document.title = $('h1').textContent + ' · Pulseboard'
   $('#servicesLink').setAttribute('aria-current', list ? 'page' : 'false')
@@ -468,21 +600,29 @@ async function init() {
   const response = await fetch('/api/usage')
   if (!response.ok) throw new Error('Usage unavailable')
   data = await response.json()
-  from = data.from
-  to = data.to
-  $('#through').textContent = (data.demo ? 'Demo through ' : 'Data through ') + dateText(to, true)
-  data.services.forEach((name) => $('#service').add(new Option(name, name)))
-  all('[type="date"]').forEach((input) => {
-    input.min = from
-    input.max = to
-  })
-  $('#calendarNote').textContent = 'Available dates: ' + range()
+  state.from = data.from
+  state.to = data.to
+  $('#through').textContent = (data.demo ? 'Demo through ' : 'Data through ') + dateText(data.to, true)
+  closeFilters = setupFilters(data, state, applyFilters, serviceIcon, icon, escapeText)
   $('#dashboard').hidden = false
   $('#loading').hidden = true
-  window.onhashchange = () => {
+  function navigate() {
+    closeFilters()
+    if (dialog.open) dialog.close()
     route()
     window.scrollTo(0, 0)
+    appear($('#dashboard'))
   }
+  window.onhashchange = navigate
+  all('nav a').forEach(
+    (link) =>
+      (link.onclick = (e) => {
+        if (link.hash === location.hash) {
+          e.preventDefault()
+          window.scrollTo({ top: 0, behavior: reduced.matches ? 'instant' : 'smooth' })
+        }
+      }),
+  )
   route()
 }
 init().catch((err) => {

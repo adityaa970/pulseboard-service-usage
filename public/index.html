@@ -16,7 +16,9 @@
         <nav aria-label="Main">
           <a href="#overview" id="overviewLink" aria-current="page"><i data-icon="grid"></i>Overview</a>
           <a href="#services" id="servicesLink"><i data-icon="layers"></i>Services</a>
-          <button id="quality"><i data-icon="shield"></i>Data quality<span class="flag"></span></button>
+          <button id="quality">
+            <i data-icon="shield"></i>Data quality<span class="flag" aria-hidden="true"></span>
+          </button>
         </nav>
         <div class="actions">
           <span class="through" id="through"></span>
@@ -30,28 +32,50 @@
         <div class="heading">
           <h1>Service overview</h1>
           <div class="filters">
-            <label class="btn select"
-              ><i data-icon="layers"></i><span id="selected">All services</span><i data-icon="down"></i>
-              <select id="service" aria-label="Filter by service">
-                <option value="">All services</option>
-              </select>
-            </label>
+            <button id="reset" hidden aria-label="Reset all filters" title="Reset all filters">
+              <i data-icon="reset"></i><span>Reset</span>
+            </button>
+            <div class="service-control">
+              <button id="serviceButton" class="btn" aria-controls="servicePanel" aria-expanded="false">
+                <i data-icon="layers"></i><span id="selected">All services</span><i data-icon="down"></i>
+              </button>
+              <div id="servicePanel" class="card popover" hidden>
+                <label class="search"
+                  ><i data-icon="search"></i
+                  ><input
+                    id="findService"
+                    type="search"
+                    aria-label="Find a service"
+                    placeholder="Find a service…"
+                /></label>
+                <div id="options"></div>
+              </div>
+            </div>
             <div class="date-control">
               <button class="btn" id="dateButton" aria-expanded="false" aria-controls="datePanel">
                 <i data-icon="calendar"></i><span id="range"></span><i data-icon="down"></i>
               </button>
-              <form id="datePanel" class="card" hidden>
-                <strong>Date range</strong>
+              <form id="datePanel" class="card popover" hidden>
+                <div class="month">
+                  <button type="button" id="prevMonth" aria-label="Previous month">
+                    <i data-icon="left"></i></button
+                  ><strong id="monthName"></strong
+                  ><button type="button" id="nextMonth" aria-label="Next month">
+                    <i data-icon="right"></i>
+                  </button>
+                </div>
+                <div
+                  class="calendar"
+                  id="calendar"
+                  role="group"
+                  aria-label="Choose dates using the arrow keys and Enter"
+                ></div>
                 <div class="presets">
                   <button type="button" data-days="7">Last 7 days</button
                   ><button type="button" data-days="14">Last 14 days</button
-                  ><button type="button" data-days="30">All dates</button>
+                  ><button type="button" data-days="all">All dates</button>
                 </div>
-                <div class="fields">
-                  <label>From<input type="date" id="from" required /></label
-                  ><label>To<input type="date" id="to" required /></label>
-                </div>
-                <p id="calendarNote"></p>
+                <p id="calendarNote" aria-live="polite"></p>
                 <div class="apply">
                   <button type="button" id="cancel">Cancel</button
                   ><button class="btn primary">Apply range</button>
@@ -60,7 +84,7 @@
             </div>
           </div>
         </div>
-        <div id="overview">
+        <div id="summaryView">
           <section id="metrics" aria-label="Key metrics" aria-live="polite"></section>
           <div class="middle">
             <section class="card trends">
@@ -68,14 +92,16 @@
                 <h2>Usage trends</h2>
                 <div class="segments" aria-label="Chart metric" role="group">
                   <button data-metric="requests" aria-pressed="true">Requests</button
-                  ><button data-metric="rate">Error rate</button><button data-metric="cost">Cost</button>
+                  ><button data-metric="rate">Error rate</button><button data-metric="cost">Cost</button
+                  ><button data-metric="latency" id="latency" hidden>p95</button>
                 </div>
               </div>
               <div
+                class="plot"
                 id="plot"
                 tabindex="0"
                 role="group"
-                aria-label="Daily trend. Use arrow keys to inspect values."
+                aria-label="Daily trend. Use arrow keys to inspect days and Enter to pin a reading."
               ></div>
             </section>
             <section class="insight" aria-label="Insights">
@@ -90,20 +116,19 @@
         </div>
         <section class="card health">
           <div class="panel-heading">
-            <h2>Service health <span id="count"></span></h2>
+            <h2>Service health</h2>
+            <div id="healthFilters" role="group" aria-label="Filter by status"></div>
             <div class="table-controls">
               <label class="search"
                 ><i data-icon="search"></i
                 ><input
                   id="search"
+                  aria-keyshortcuts="/"
                   type="search"
                   aria-label="Search services"
                   placeholder="Search services…"
-              /></label>
-              <button class="btn" id="status" aria-label="Filter by health status" aria-expanded="false">
-                <i data-icon="filter"></i><span>Filter</span>
-              </button>
-              <div id="statusList" hidden class="card"></div>
+                /><kbd>/</kbd></label
+              >
             </div>
           </div>
           <div class="table-scroll">
@@ -112,7 +137,11 @@
               <tbody id="rows"></tbody>
             </table>
           </div>
-          <div id="empty" hidden>No matching services. <button id="clear">Clear filters</button></div>
+          <div id="empty" hidden>
+            <strong>No matching services</strong>
+            <p>Try a different name or status.</p>
+            <button id="clear">Clear filters</button>
+          </div>
         </section>
         <footer>
           <button id="notes"><i data-icon="info"></i>How metrics are calculated</button
@@ -120,9 +149,11 @@
         </footer>
       </div>
     </main>
+    <div role="status" id="toast" hidden></div>
     <dialog aria-labelledby="dialogTitle">
       <div class="dialog-top">
         <h2 id="dialogTitle"></h2>
+        <div id="browse"></div>
         <button aria-label="Close" id="close"><i data-icon="close"></i></button>
       </div>
       <div id="detail"></div>

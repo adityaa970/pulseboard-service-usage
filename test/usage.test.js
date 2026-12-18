@@ -4,6 +4,14 @@ import { demoReports } from '../data/demo.js'
 import { cleanUsage } from '../usage.js'
 import { calendar, health, summarize, serviceSummary } from '../public/metrics.js'
 import { dashboardServer } from '../server.js'
+import { dateRange } from '../public/filters.js'
+
+test('calendar labels handle one day, month boundaries and a year boundary', () => {
+  assert.equal(dateRange('2025-01-04', '2025-01-04'), 'Jan 4, 2025')
+  assert.equal(dateRange('2025-01-04', '2025-01-10', false), 'Jan 4–10')
+  assert.equal(dateRange('2025-01-30', '2025-02-01'), 'Jan 30 – Feb 1, 2025')
+  assert.equal(dateRange('2024-12-31', '2025-01-01'), 'Dec 31, 2024 – Jan 1, 2025')
+})
 
 const source = demoReports()
 const { rows, issues, services, from, to } = cleanUsage(source)
@@ -94,6 +102,11 @@ test('GET usage filters inclusively and validates query parameters', async (t) =
     assert.equal((await get(query)).status, 400)
   }
   assert.equal((await fetch(base + '/')).status, 200)
+  for (const script of ['app', 'charts', 'filters', 'metrics']) {
+    const asset = await fetch(base + '/' + script + '.js')
+    assert.equal(asset.status, 200)
+    assert.match(asset.headers.get('content-type'), /javascript/)
+  }
   assert.equal((await fetch(base + '/data/service-usage.json')).status, 404)
   assert.equal((await fetch(base + '/api/usage', { method: 'POST' })).status, 405)
 })

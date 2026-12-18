@@ -22,9 +22,10 @@ Each input row represents one service, day and region. For example,
 
 **Investigate catalog first in the demo.** Its error rate increased from 1.08% on September 17–23 to 3.02% on September 24–30. Average daily p95 latency rose from 343 ms to 772 ms. Check the deployment and dependency history around the first sustained climb. The reports alone cannot identify a cause.
 
-- The summary shows requests, error rate and recorded cost. Switch the chart metric and hover over a day or use the arrow keys for exact values.
-- Service and date selections update the whole dashboard, data quality report and CSV export. Search and status filters narrow the table only.
-- Select a service row to inspect its daily readings, region, peak error rate and data warnings. **Show on overview** focuses the dashboard on that service.
+- Select a summary card to chart requests, error rate or recorded cost. Hover over a day to compare all readings. Click or tap to pin it. With the chart focused, use the arrow keys, Home or End to move, Enter to pin and Escape to dismiss.
+- The service picker and calendar update the dashboard, data quality report and CSV export. Choose a single day or two dates in either order. Use the arrow keys and Enter to select dates from the keyboard.
+- Select a status count or press `/` to search the service table. These controls only narrow the table.
+- Open a service to chart its error rate, p95 latency, requests or cost. Use the arrows beside the service name to move through the list without losing the selected metric. The panel's CSV export includes just that service. **Show on overview** keeps the same metric and date range.
 - The insight panel compares the most recent seven days with the preceding seven inside the selection. Shorter ranges use the largest two equal adjacent windows available, dropping the oldest day if necessary. A comparison requires complete reports for the metric. An increase of at least 0.25 percentage points in error rate or over 30% in average daily p95 triggers an insight.
 
 ## Reading the numbers
