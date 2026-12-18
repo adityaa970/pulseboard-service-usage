@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pulseboard · Service overview</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="preload" href="/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <a class="brand" href="/"><img width="33" height="33" alt="" src="/mark.svg" />Pulseboard</a>
+        <nav aria-label="Main">
+          <a href="#overview" id="overviewLink" aria-current="page"><i data-icon="grid"></i>Overview</a>
+          <a href="#services" id="servicesLink"><i data-icon="layers"></i>Services</a>
+          <button id="quality"><i data-icon="shield"></i>Data quality<span class="flag"></span></button>
+        </nav>
+        <div class="actions">
+          <span class="through" id="through"></span>
+          <button class="btn" id="export" disabled><i data-icon="download"></i>Export CSV</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="loading" role="status">Loading service usage…</div>
+      <div id="dashboard" hidden>
+        <div class="heading">
+          <h1>Service overview</h1>
+          <div class="filters">
+            <label class="btn select"
+              ><i data-icon="layers"></i><span id="selected">All services</span><i data-icon="down"></i>
+              <select id="service" aria-label="Filter by service">
+                <option value="">All services</option>
+              </select>
+            </label>
+            <div class="date-control">
+              <button class="btn" id="dateButton" aria-expanded="false" aria-controls="datePanel">
+                <i data-icon="calendar"></i><span id="range"></span><i data-icon="down"></i>
+              </button>
+              <form id="datePanel" class="card" hidden>
+                <strong>Date range</strong>
+                <div class="presets">
+                  <button type="button" data-days="7">Last 7 days</button
+                  ><button type="button" data-days="14">Last 14 days</button
+                  ><button type="button" data-days="30">All dates</button>
+                </div>
+                <div class="fields">
+                  <label>From<input type="date" id="from" required /></label
+                  ><label>To<input type="date" id="to" required /></label>
+                </div>
+                <p id="calendarNote"></p>
+                <div class="apply">
+                  <button type="button" id="cancel">Cancel</button
+                  ><button class="btn primary">Apply range</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+        <div id="overview">
+          <section id="metrics" aria-label="Key metrics" aria-live="polite"></section>
+          <div class="middle">
+            <section class="card trends">
+              <div class="panel-heading">
+                <h2>Usage trends</h2>
+                <div class="segments" aria-label="Chart metric" role="group">
+                  <button data-metric="requests" aria-pressed="true">Requests</button
+                  ><button data-metric="rate">Error rate</button><button data-metric="cost">Cost</button>
+                </div>
+              </div>
+              <div
+                id="plot"
+                tabindex="0"
+                role="group"
+                aria-label="Daily trend. Use arrow keys to inspect values."
+              ></div>
+            </section>
+            <section class="insight" aria-label="Insights">
+              <div id="art" aria-hidden="true"></div>
+              <div class="insight-top">
+                <i data-icon="sparkles"></i>Key insight
+                <div id="paging"></div>
+              </div>
+              <div id="story" aria-live="polite"></div>
+            </section>
+          </div>
+        </div>
+        <section class="card health">
+          <div class="panel-heading">
+            <h2>Service health <span id="count"></span></h2>
+            <div class="table-controls">
+              <label class="search"
+                ><i data-icon="search"></i
+                ><input
+                  id="search"
+                  type="search"
+                  aria-label="Search services"
+                  placeholder="Search services…"
+              /></label>
+              <button class="btn" id="status" aria-label="Filter by health status" aria-expanded="false">
+                <i data-icon="filter"></i><span>Filter</span>
+              </button>
+              <div id="statusList" hidden class="card"></div>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead id="columns"></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div id="empty" hidden>No matching services. <button id="clear">Clear filters</button></div>
+        </section>
+        <footer>
+          <button id="notes"><i data-icon="info"></i>How metrics are calculated</button
+          ><button id="coverage"></button>
+        </footer>
+      </div>
+    </main>
+    <dialog aria-labelledby="dialogTitle">
+      <div class="dialog-top">
+        <h2 id="dialogTitle"></h2>
+        <button aria-label="Close" id="close"><i data-icon="close"></i></button>
+      </div>
+      <div id="detail"></div>
+    </dialog>
+  </body>
+</html>
